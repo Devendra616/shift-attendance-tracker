@@ -4,6 +4,7 @@ import cookieParser from 'cookie-parser';
 import { createRosterRouter } from './routes/roster.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createAdminUsersRouter } from './routes/adminUsers.js';
+import { createAssignmentsRouter } from './routes/assignments.js';
 import {
   sessionMiddleware,
   csrfMiddleware,
@@ -41,6 +42,7 @@ export function createApp(deps) {
   app.use('/api/auth', createAuthRouter());
   app.use('/api/admin/roster', createRosterRouter());
   app.use('/api/admin/users', createAdminUsersRouter());
+  app.use('/api/admin/sections', createAssignmentsRouter());
 
   return app;
 }
