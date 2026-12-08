@@ -1,9 +1,17 @@
 import express from 'express';
 import helmet from 'helmet';
+import cookieParser from 'cookie-parser';
 import { createRosterRouter } from './routes/roster.js';
+import { createAuthRouter } from './routes/auth.js';
+import { createAdminUsersRouter } from './routes/adminUsers.js';
+import {
+  sessionMiddleware,
+  csrfMiddleware,
+  passwordChangeGate,
+} from './auth/middleware.js';
 
 /**
- * @param {{ db?: unknown, mailer?: unknown, config: object }} deps
+ * @param {{ db?: unknown, mailer?: unknown, config: object, authMiddleware?: Function }} deps
  * @returns {import('express').Application}
  */
 export function createApp(deps) {
@@ -15,17 +23,24 @@ export function createApp(deps) {
 
   app.use(helmet());
   app.use(express.json({ limit: '1mb' }));
+  app.use(cookieParser());
 
-  // Test/helper hook: inject user before routes (Task 4 replaces with session auth)
   if (typeof deps.authMiddleware === 'function') {
     app.use(deps.authMiddleware);
+  } else {
+    app.use(sessionMiddleware);
   }
+
+  app.use(csrfMiddleware);
+  app.use(passwordChangeGate);
 
   app.get('/api/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
 
+  app.use('/api/auth', createAuthRouter());
   app.use('/api/admin/roster', createRosterRouter());
+  app.use('/api/admin/users', createAdminUsersRouter());
 
   return app;
 }
