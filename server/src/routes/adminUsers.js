@@ -1,9 +1,18 @@
 import { Router } from 'express';
 import { requireRole } from '../auth/middleware.js';
-import { createUser, resetPassword, patchUser } from '../admin/users.js';
+import { createUser, resetPassword, patchUser, listUsers } from '../admin/users.js';
 
 export function createAdminUsersRouter() {
   const router = Router();
+
+  router.get('/', requireRole('admin'), async (req, res) => {
+    try {
+      const users = await listUsers(req.app.locals.db);
+      return res.json({ users });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message });
+    }
+  });
 
   router.post('/', requireRole('admin'), async (req, res) => {
     try {
