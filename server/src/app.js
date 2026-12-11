@@ -8,6 +8,7 @@ import { createAssignmentsRouter } from './routes/assignments.js';
 import { createShiftsRouter, createAdminShiftsRouter } from './routes/shifts.js';
 import { createRollcallRouter } from './routes/rollcall.js';
 import { createAdminRouter } from './routes/admin.js';
+import { createReportsRouter } from './routes/reports.js';
 import {
   sessionMiddleware,
   csrfMiddleware,
@@ -50,6 +51,7 @@ export function createApp(deps) {
   app.use('/api/admin/users', createAdminUsersRouter());
   app.use('/api/admin/sections', createAssignmentsRouter());
   app.use('/api/admin/shifts', createAdminShiftsRouter());
+  app.use('/api/reports', createReportsRouter());
 
   return app;
 }
