@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { api } from './api.js';
+import { api, apiBlob } from './api.js';
 import { useAuth } from './auth.jsx';
-import { AdminFrame, SHIFTS, downloadCsv, localDate, useOrgSections } from './AdminCommon.jsx';
+import {
+  AdminFrame,
+  SHIFTS,
+  downloadBlob,
+  downloadCsv,
+  localDate,
+  useOrgSections,
+} from './AdminCommon.jsx';
 import { TrackerPanel } from './AdminPage.jsx';
 
 const STATUS_TITLES = {
@@ -47,6 +54,8 @@ export function ManagementPage() {
   const [unaccountedLoading, setUnaccountedLoading] = useState(true);
   const [summaryError, setSummaryError] = useState('');
   const [unaccountedError, setUnaccountedError] = useState('');
+  const [exportError, setExportError] = useState('');
+  const [exporting, setExporting] = useState('');
   const [logoutError, setLogoutError] = useState('');
 
   const departments = useMemo(() => {
@@ -116,6 +125,18 @@ export function ManagementPage() {
     }
   }
 
+  async function downloadExport(path, filename) {
+    setExportError('');
+    setExporting(filename);
+    try {
+      downloadBlob(filename, await apiBlob(path));
+    } catch (requestError) {
+      setExportError(requestError.message);
+    } finally {
+      setExporting('');
+    }
+  }
+
   const totals = strength.totals || {};
   const strengthRows = strength.rows.map((row) => ({
     department: row.department,
@@ -169,25 +190,39 @@ export function ManagementPage() {
         </label>
       </div>
       <TrackerPanel date={date} shift={shift} />
+      {exportError && <div className="form-error page-message" role="alert">{exportError}</div>}
 
       <section className="admin-panel management-report-panel">
         <div className="panel-heading">
           <div><h2>Attendance strength</h2><p>Effective attendance counts grouped by department, section, and cadre.</p></div>
-          <button
-            className="secondary-button"
-            type="button"
-            disabled={summaryLoading || !strengthRows.length}
-            onClick={() => downloadReport(
-              `attendance-strength-${date}-${shift}.csv`,
-              ['Department', 'Section', 'Cadre', 'Present', 'Weekly off', 'Leave', 'Medical', 'Tour', 'Unauthorized', 'Total'],
-              strengthRows.map((row) => [
-                row.department, row.section, row.cadre, row.present, row.weeklyOff,
-                row.leave, row.medical, row.tour, row.unauthorized, row.total,
-              ])
-            )}
-          >
-            Download strength CSV
-          </button>
+          <div className="report-download-actions">
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={summaryLoading || !strengthRows.length || Boolean(exporting)}
+              onClick={() => downloadReport(
+                `attendance-strength-${date}-${shift}.csv`,
+                ['Department', 'Section', 'Cadre', 'Present', 'Weekly off', 'Leave', 'Medical', 'Tour', 'Unauthorized', 'Total'],
+                strengthRows.map((row) => [
+                  row.department, row.section, row.cadre, row.present, row.weeklyOff,
+                  row.leave, row.medical, row.tour, row.unauthorized, row.total,
+                ])
+              )}
+            >
+              Download strength CSV
+            </button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={summaryLoading || Boolean(exporting)}
+              onClick={() => downloadExport(
+                `/api/reports/strength.xlsx?date=${encodeURIComponent(date)}&shift=${encodeURIComponent(shift)}`,
+                `attendance-strength-${date}-${shift}.xlsx`
+              )}
+            >
+              Download strength workbook
+            </button>
+          </div>
         </div>
         {summaryError && <div className="form-error page-message" role="alert">{summaryError}</div>}
         <div className="summary-counters">
@@ -236,21 +271,53 @@ export function ManagementPage() {
       <section className="admin-panel management-report-panel">
         <div className="panel-heading">
           <div><h2>Unaccounted employees</h2><p>Active employees with no mark in any shift on the selected date.</p></div>
-          <button
-            className="secondary-button"
-            type="button"
-            disabled={unaccountedLoading || !unaccountedRows.length}
-            onClick={() => downloadReport(
-              `unaccounted-${date}.csv`,
-              ['Employee code', 'Name', 'Cadre', 'Department', 'Section', 'Last shift', 'Last date'],
-              unaccountedRows.map((row) => [
-                row.employeeCode, row.name, row.cadre, row.department, row.section,
-                row.lastShift, row.lastDate,
-              ])
-            )}
-          >
-            Download unaccounted CSV
-          </button>
+          <div className="report-download-actions">
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={unaccountedLoading || !unaccountedRows.length || Boolean(exporting)}
+              onClick={() => downloadReport(
+                `unaccounted-${date}.csv`,
+                ['Employee code', 'Name', 'Cadre', 'Department', 'Section', 'Last shift', 'Last date'],
+                unaccountedRows.map((row) => [
+                  row.employeeCode, row.name, row.cadre, row.department, row.section,
+                  row.lastShift, row.lastDate,
+                ])
+              )}
+            >
+              Download unaccounted CSV
+            </button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={unaccountedLoading || Boolean(exporting)}
+              onClick={() => downloadExport(
+                `/api/reports/unaccounted.xlsx?${new URLSearchParams({
+                  date,
+                  ...(departmentId ? { departmentId } : {}),
+                  ...(sectionId ? { sectionId } : {}),
+                }).toString()}`,
+                `unaccounted-${date}.xlsx`
+              )}
+            >
+              Download unaccounted XLSX
+            </button>
+            <button
+              className="secondary-button"
+              type="button"
+              disabled={unaccountedLoading || Boolean(exporting)}
+              onClick={() => downloadExport(
+                `/api/reports/unaccounted.pdf?${new URLSearchParams({
+                  date,
+                  ...(departmentId ? { departmentId } : {}),
+                  ...(sectionId ? { sectionId } : {}),
+                }).toString()}`,
+                `unaccounted-${date}.pdf`
+              )}
+            >
+              Download unaccounted PDF
+            </button>
+          </div>
         </div>
         <div className="admin-filter-bar">
           <label><span>Department</span>

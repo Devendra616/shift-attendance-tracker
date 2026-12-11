@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { api, setCsrfToken } from '../src/api.js';
+import { api, apiBlob, setCsrfToken } from '../src/api.js';
 
 describe('api client', () => {
   beforeEach(() => {
@@ -50,6 +50,26 @@ describe('api client', () => {
       message: 'Forbidden',
       status: 403,
       data: { error: 'Forbidden' },
+    });
+  });
+
+  it('returns authenticated binary responses and parses export errors', async () => {
+    const file = new Blob(['workbook']);
+    fetch.mockResolvedValueOnce({
+      ok: true,
+      blob: async () => file,
+    });
+    await expect(apiBlob('/api/reports/strength.xlsx')).resolves.toBe(file);
+    expect(fetch.mock.calls[0][1].credentials).toBe('include');
+
+    fetch.mockResolvedValueOnce({
+      ok: false,
+      status: 403,
+      text: async () => JSON.stringify({ error: 'Forbidden' }),
+    });
+    await expect(apiBlob('/api/reports/strength.xlsx')).rejects.toMatchObject({
+      message: 'Forbidden',
+      status: 403,
     });
   });
 });

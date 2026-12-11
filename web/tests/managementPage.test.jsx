@@ -3,10 +3,10 @@ import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ManagementPage } from '../src/ManagementPage.jsx';
-import { toCsv } from '../src/AdminCommon.jsx';
-import { api } from '../src/api.js';
+import { safeCell, toCsv } from '../src/AdminCommon.jsx';
+import { api, apiBlob } from '../src/api.js';
 
-vi.mock('../src/api.js', () => ({ api: vi.fn() }));
+vi.mock('../src/api.js', () => ({ api: vi.fn(), apiBlob: vi.fn() }));
 vi.mock('../src/auth.jsx', () => ({
   useAuth: () => ({
     user: { role: 'management', email: 'manager@example.test' },
@@ -65,6 +65,7 @@ describe('management dashboard', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     configureApi();
+    apiBlob.mockResolvedValue(new Blob(['export']));
   });
 
   it('is read-only and filters unaccounted employees by department and section', async () => {
@@ -104,7 +105,42 @@ describe('management dashboard', () => {
     await waitFor(() => expect(revokeObjectURL).toHaveBeenCalledWith('blob:report'));
   });
 
+  it('downloads strength workbook and filtered unaccounted XLSX/PDF files', async () => {
+    render(<ManagementPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download strength workbook' }));
+    await waitFor(() => {
+      expect(apiBlob).toHaveBeenCalledWith(expect.stringMatching(
+        /^\/api\/reports\/strength\.xlsx\?date=\d{4}-\d{2}-\d{2}&shift=1st$/
+      ));
+    });
+
+    fireEvent.change(screen.getByLabelText('Department'), { target: { value: '4' } });
+    fireEvent.change(screen.getByLabelText('Section'), { target: { value: '10' } });
+    fireEvent.click(await screen.findByRole('button', { name: 'Download unaccounted XLSX' }));
+    await waitFor(() => {
+      expect(apiBlob).toHaveBeenCalledWith(expect.stringContaining(
+        '/api/reports/unaccounted.xlsx?date='
+      ));
+      expect(apiBlob.mock.calls[1][0]).toContain('departmentId=4');
+      expect(apiBlob.mock.calls[1][0]).toContain('sectionId=10');
+    });
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Download unaccounted PDF' }));
+    await waitFor(() => {
+      expect(apiBlob.mock.calls[2][0]).toContain('/api/reports/unaccounted.pdf?');
+    });
+  });
+
+  it('shows export errors instead of failing silently', async () => {
+    apiBlob.mockRejectedValueOnce(new Error('Export unavailable'));
+    render(<ManagementPage />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Download strength workbook' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Export unavailable');
+  });
+
   it('escapes spreadsheet formulas and CSV delimiters', () => {
+    expect(['=1+1', '+1', '-1', '@name'].map(safeCell))
+      .toEqual(["'=1+1", "'+1", "'-1", "'@name"]);
     expect(toCsv(['Employee', 'Name'], [['E1', '=1+1'], ['E2', 'A, "B"']])).toBe(
       '"Employee","Name"\r\n"E1","\'=1+1"\r\n"E2","A, ""B"""'
     );

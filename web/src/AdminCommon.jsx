@@ -120,16 +120,28 @@ export function TrackerTable({ rows, loading, error }) {
 }
 
 export function toCsv(headers, rows) {
-  const safe = (value) => {
-    let text = value == null ? '' : String(value);
-    if (/^[\t\r\n ]*[=+\-@]/.test(text)) text = `'${text}`;
+  return [headers, ...rows].map((row) => row.map((value) => {
+    const text = safeCell(value);
     return `"${text.replace(/"/g, '""')}"`;
-  };
-  return [headers, ...rows].map((row) => row.map(safe).join(',')).join('\r\n');
+  }).join(',')).join('\r\n');
+}
+
+export function safeCell(value) {
+  const text = value == null ? '' : String(value);
+  return /^[\t\r\n ]*[=+\-@]/.test(text) ? `'${text}` : text;
 }
 
 export function downloadCsv(filename, headers, rows) {
   const blob = new Blob([`\uFEFF${toCsv(headers, rows)}`], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(url), 0);
+}
+
+export function downloadBlob(filename, blob) {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
   anchor.href = url;

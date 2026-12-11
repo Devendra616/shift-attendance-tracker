@@ -50,3 +50,20 @@ export async function api(path, options = {}) {
   }
   return data;
 }
+
+export async function apiBlob(path) {
+  const response = await fetch(path, { credentials: 'include' });
+  if (!response.ok) {
+    const text = await response.text();
+    let data = null;
+    if (text) {
+      try {
+        data = JSON.parse(text);
+      } catch {
+        data = { error: text };
+      }
+    }
+    throw new ApiError(data?.error || `Request failed (${response.status})`, response.status, data);
+  }
+  return response.blob();
+}
