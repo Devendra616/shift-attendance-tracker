@@ -5,6 +5,20 @@ import { setSectionTimekeepers } from '../access/sectionAccess.js';
 export function createAssignmentsRouter() {
   const router = Router();
 
+  router.get('/', requireRole('admin', 'management'), async (req, res) => {
+    try {
+      const result = await req.app.locals.db.query(
+        `SELECT s.id, s.name, d.id AS "departmentId", d.name AS department
+         FROM sections s
+         JOIN departments d ON d.id = s.department_id
+         ORDER BY d.name, s.name`
+      );
+      return res.json({ sections: result.rows });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message });
+    }
+  });
+
   router.put('/:id/timekeepers', requireRole('admin'), async (req, res) => {
     try {
       const sectionId = Number(req.params.id);

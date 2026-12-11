@@ -2,7 +2,7 @@ import React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { App } from '../src/App.jsx';
+import { App, homeFor } from '../src/App.jsx';
 
 const auth = vi.hoisted(() => ({
   user: null,
@@ -21,6 +21,12 @@ describe('route guards', () => {
   beforeEach(() => {
     window.history.replaceState({}, '', '/timekeeper');
     auth.user = null;
+  });
+
+  it('routes each authenticated role to its own workspace', () => {
+    expect(homeFor({ role: 'admin', mustChangePassword: false })).toBe('/admin');
+    expect(homeFor({ role: 'management', mustChangePassword: false })).toBe('/management');
+    expect(homeFor({ role: 'timekeeper', mustChangePassword: false })).toBe('/timekeeper');
   });
 
   it('redirects unauthenticated timekeeper routes to login', async () => {

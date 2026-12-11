@@ -3,11 +3,15 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { useAuth } from './auth.jsx';
 import { ChangePasswordPage, LoginPage, UnauthorizedPage } from './AuthPages.jsx';
 import { TimekeeperPage } from './TimekeeperPage.jsx';
+import { AdminPage } from './AdminPage.jsx';
+import { ManagementPage } from './ManagementPage.jsx';
 
 function homeFor(user) {
   if (!user) return '/login';
   if (user.mustChangePassword) return '/change-password';
   if (user.role === 'timekeeper') return '/timekeeper';
+  if (user.role === 'admin') return '/admin';
+  if (user.role === 'management') return '/management';
   return '/unauthorized';
 }
 
@@ -53,6 +57,14 @@ function AppRoutes() {
         <Route
           path="/timekeeper"
           element={<AuthRequired role="timekeeper"><TimekeeperPage /></AuthRequired>}
+        />
+        <Route
+          path="/admin"
+          element={<AuthRequired role="admin"><AdminPage /></AuthRequired>}
+        />
+        <Route
+          path="/management"
+          element={<AuthRequired role="management"><ManagementPage /></AuthRequired>}
         />
         <Route
           path="/unauthorized"
