@@ -1,8 +1,13 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
+import { App } from './App.jsx';
+import { AuthProvider } from './auth.jsx';
+import './styles.css';
 
 createRoot(document.getElementById('root')).render(
   <React.StrictMode>
-    <h1>Shift Attendance Tracker</h1>
+    <AuthProvider>
+      <App />
+    </AuthProvider>
   </React.StrictMode>
 );

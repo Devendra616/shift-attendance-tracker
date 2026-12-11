@@ -1,12 +1,31 @@
 import { Router } from 'express';
-import { requireAuth } from '../auth/middleware.js';
+import { requireAuth, requireRole } from '../auth/middleware.js';
+import { assertSectionAccess } from '../access/sectionAccess.js';
 import { getRollCall } from '../rollcall/expectedList.js';
 import { getPullCandidates } from '../rollcall/pullCandidates.js';
-import { saveDraft } from '../rollcall/drafts.js';
+import { getDraft, saveDraft } from '../rollcall/drafts.js';
 import { submitRollCall } from '../rollcall/submit.js';
+import { SHIFTS } from '../shifts/shiftControl.js';
 
 export function createRollcallRouter() {
   const router = Router();
+
+  router.get('/sections', requireRole('timekeeper'), async (req, res) => {
+    try {
+      const result = await req.app.locals.db.query(
+        `SELECT s.id, s.name, d.name AS department
+         FROM timekeeper_sections ts
+         JOIN sections s ON s.id = ts.section_id
+         JOIN departments d ON d.id = s.department_id
+         WHERE ts.user_id = $1
+         ORDER BY d.name, s.name`,
+        [req.user.id]
+      );
+      return res.json({ sections: result.rows });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message });
+    }
+  });
 
   router.get('/', requireAuth, async (req, res) => {
     try {
@@ -41,6 +60,30 @@ export function createRollcallRouter() {
         fromShift: String(fromShift),
       });
       return res.json({ candidates: result });
+    } catch (err) {
+      return res.status(err.status || 500).json({ error: err.message });
+    }
+  });
+
+  router.get('/draft', requireAuth, async (req, res) => {
+    try {
+      const sectionId = Number(req.query.sectionId);
+      const { date, shift } = req.query;
+      if (!Number.isInteger(sectionId) || !date || !shift || !SHIFTS.includes(String(shift))) {
+        return res.status(400).json({ error: 'sectionId, date, and a valid shift are required' });
+      }
+      await assertSectionAccess(req.app.locals.db, req.user, sectionId);
+      const draft = await getDraft(req.app.locals.db, {
+        userId: req.user.id,
+        sectionId,
+        date: String(date),
+        shift: String(shift),
+      });
+      return res.json({
+        draft: draft
+          ? { payload: draft.payload, updatedAt: draft.updated_at }
+          : null,
+      });
     } catch (err) {
       return res.status(err.status || 500).json({ error: err.message });
     }
