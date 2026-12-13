@@ -1,7 +1,7 @@
 import React from 'react';
 import '@testing-library/jest-dom/vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LoginPage, ChangePasswordPage } from '../src/AuthPages.jsx';
 
@@ -43,6 +43,27 @@ describe('authentication pages', () => {
       expect(auth.login).toHaveBeenCalledWith('tk@example.test', 'secret');
       expect(auth.verifyOtp).toHaveBeenCalledWith(17, '123456');
     });
+  });
+
+  it('opens the admin workspace after admin login', async () => {
+    auth.login.mockResolvedValue({
+      otpRequired: false,
+      user: { role: 'admin', mustChangePassword: false },
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/login']}>
+        <Routes>
+          <Route path="/login" element={<LoginPage />} />
+          <Route path="/admin" element={<h1>Admin workspace</h1>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'admin@example.test' } });
+    fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(await screen.findByRole('heading', { name: 'Admin workspace' })).toBeInTheDocument();
   });
 
   it('rejects mismatched new passwords before making a request', async () => {

@@ -108,7 +108,15 @@ describe('admin workspace', () => {
   it('assigns a timekeeper with the selected roster employee and sections', async () => {
     render(<AdminPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Users' }));
-    fireEvent.change(await screen.findByLabelText('Roster employee'), { target: { value: '3' } });
+    const employeeSearch = await screen.findByLabelText('Roster employee');
+    fireEvent.change(employeeSearch, { target: { value: 'Nin' } });
+    await waitFor(() => {
+      expect(api.mock.calls.some(([path]) =>
+        path.startsWith('/api/admin/employees') && path.includes('q=')
+      )).toBe(false);
+    });
+    fireEvent.change(employeeSearch, { target: { value: 'Nina' } });
+    fireEvent.click(await screen.findByRole('option', { name: 'E003 · Nina Employee' }));
     fireEvent.change(screen.getByLabelText('Account email'), { target: { value: 'nina@example.test' } });
     fireEvent.click(screen.getByLabelText('Operations · North'));
     fireEvent.click(screen.getByRole('button', { name: 'Assign and email password' }));
@@ -139,6 +147,9 @@ describe('admin workspace', () => {
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Roster import' }));
+    const templateLink = screen.getByRole('link', { name: 'Download CSV template' });
+    expect(templateLink).toHaveAttribute('href', '/roster-template.csv');
+    expect(templateLink).toHaveAttribute('download');
     const file = new File(['employee_code,name,cadre'], 'roster.csv', { type: 'text/csv' });
     fireEvent.change(screen.getByLabelText('CSV or XLSX file'), { target: { files: [file] } });
     await screen.findByText(/roster\.csv/);
@@ -185,6 +196,31 @@ describe('admin workspace', () => {
         defaultShift: '1st',
       });
     });
+  });
+
+  it('sorts employee rows from table headers', async () => {
+    api.mockImplementation((path) => {
+      if (path === '/api/admin/sections') return Promise.resolve({ sections });
+      if (path.startsWith('/api/admin/employees')) {
+        return Promise.resolve({
+          employees: [
+            { id: 2, employee_code: 'E200', name: 'Second', cadre: 'JO', active: true, section_id: 10, section_name: 'North', department_name: 'Operations' },
+            { id: 1, employee_code: 'E100', name: 'First', cadre: 'JO', active: true, section_id: 10, section_name: 'North', department_name: 'Operations' },
+          ],
+        });
+      }
+      return Promise.resolve({});
+    });
+    render(<AdminPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Employees' }));
+
+    await screen.findByText('E100');
+    expect(screen.getByRole('columnheader', { name: 'Employee' })).toHaveAttribute('aria-sort', 'ascending');
+    fireEvent.click(screen.getByRole('button', { name: 'Sort by Employee' }));
+    expect(screen.getByRole('columnheader', { name: 'Employee' })).toHaveAttribute('aria-sort', 'descending');
+
+    const rows = screen.getAllByRole('row').slice(1);
+    expect(within(rows[0]).getByText('E200')).toBeInTheDocument();
   });
 
   it('requires a reason before submitting a closed-shift proxy entry', async () => {
@@ -242,6 +278,7 @@ describe('admin workspace', () => {
       if (path.startsWith('/api/admin/employees')) return Promise.resolve({ employees: [] });
       return Promise.resolve({ ok: true });
     });
+
     vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<AdminPage />);
     fireEvent.click(screen.getByRole('button', { name: 'Users' }));
@@ -252,6 +289,63 @@ describe('admin workspace', () => {
     await waitFor(() => {
       expect(api).toHaveBeenCalledWith('/api/admin/users/8/reset-password', expect.objectContaining({ method: 'POST' }));
       expect(api).toHaveBeenCalledWith('/api/admin/timekeepers/8', expect.objectContaining({ method: 'DELETE' }));
+    });
+  });
+
+  it('creates and modifies admin or management users', async () => {
+    api.mockImplementation((path, options = {}) => {
+      if (path === '/api/admin/sections') return Promise.resolve({ sections });
+      if (path === '/api/admin/users') {
+        if (options.method === 'POST') return Promise.resolve({ id: 9, email: 'manager@example.test', role: 'management', active: true });
+        return Promise.resolve({ users: [{
+          id: 9,
+          email: 'manager@example.test',
+          role: 'management',
+          active: true,
+          employeeCode: null,
+          employeeName: null,
+          sections: [],
+        }] });
+      }
+      if (path === '/api/admin/users/9' && options.method === 'PATCH') {
+        return Promise.resolve({ id: 9, email: 'manager@example.test', role: 'admin', active: true });
+      }
+      if (path === '/api/admin/users/9/reset-password') return Promise.resolve({ ok: true });
+      return Promise.resolve({});
+    });
+    vi.spyOn(window, 'confirm').mockReturnValue(true);
+    render(<AdminPage />);
+    fireEvent.click(screen.getByRole('button', { name: 'Users' }));
+
+    fireEvent.change(await screen.findByLabelText('User email'), { target: { value: 'manager@example.test' } });
+    fireEvent.change(screen.getByLabelText('Temporary password'), { target: { value: 'TempPassword1!' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create user' }));
+
+    await waitFor(() => {
+      expect(api).toHaveBeenCalledWith('/api/admin/users', {
+        method: 'POST',
+        body: {
+          email: 'manager@example.test',
+          password: 'TempPassword1!',
+          role: 'management',
+        },
+      });
+    });
+
+    await screen.findByText('manager@example.test');
+    fireEvent.change(screen.getByLabelText('Role for manager@example.test'), { target: { value: 'admin' } });
+    await waitFor(() => {
+      expect(api).toHaveBeenCalledWith('/api/admin/users/9', {
+        method: 'PATCH',
+        body: { role: 'admin' },
+      });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Reset password' }));
+    await waitFor(() => {
+      expect(api).toHaveBeenCalledWith('/api/admin/users/9/reset-password', {
+        method: 'POST',
+        body: {},
+      });
     });
   });
 

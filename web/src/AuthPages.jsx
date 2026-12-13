@@ -4,7 +4,10 @@ import { useAuth } from './auth.jsx';
 
 function homeForUser(user) {
   if (user.mustChangePassword) return '/change-password';
-  return user.role === 'timekeeper' ? '/timekeeper' : '/unauthorized';
+  if (user.role === 'timekeeper') return '/timekeeper';
+  if (user.role === 'admin') return '/admin';
+  if (user.role === 'management') return '/management';
+  return '/unauthorized';
 }
 
 export function LoginPage() {

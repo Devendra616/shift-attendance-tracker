@@ -531,6 +531,13 @@ function RosterImportPanel() {
           <p>Preview row errors and employee changes before committing the roster.</p>
         </div>
       </div>
+      <p className="muted roster-template-help">
+        Download the CSV template, fill in one employee per row, and then upload it below.
+        Required columns: employee_code, name, cadre, department, section.
+      </p>
+      <a className="secondary-button roster-template-link" href="/roster-template.csv" download>
+        Download CSV template
+      </a>
       <div className="roster-upload">
         <label className="field-label">
           CSV or XLSX file
@@ -628,6 +635,7 @@ function EmployeesPanel({ sections }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const [sort, setSort] = useState({ key: 'employee', direction: 'asc' });
   const pageSize = 100;
 
   async function loadEmployees() {
@@ -647,6 +655,47 @@ function EmployeesPanel({ sections }) {
   }
 
   useEffect(() => { loadEmployees(); }, [offset, sectionFilter, appliedQuery]);
+
+  function sortEmployees(rows) {
+    const getValue = (employee) => {
+      if (sort.key === 'employee') return employee.employee_code;
+      if (sort.key === 'cadre') return employee.cadre;
+      if (sort.key === 'department') {
+        return `${employee.department_name || ''} ${employee.section_name || ''}`;
+      }
+      if (sort.key === 'default') {
+        return `${employee.default_shift || ''} ${employee.default_weekly_off_day ?? ''}`;
+      }
+      return employee.active ? 1 : 0;
+    };
+    return [...rows].sort((left, right) => {
+      const comparison = String(getValue(left)).localeCompare(String(getValue(right)));
+      return sort.direction === 'asc' ? comparison : -comparison;
+    });
+  }
+
+  function toggleSort(key) {
+    setSort((current) => ({
+      key,
+      direction: current.key === key && current.direction === 'asc' ? 'desc' : 'asc',
+    }));
+  }
+
+  function sortHeader(key, label) {
+    const active = sort.key === key;
+    return (
+      <th aria-sort={active ? (sort.direction === 'asc' ? 'ascending' : 'descending') : 'none'}>
+        <button
+          className="table-sort-button"
+          type="button"
+          aria-label={`Sort by ${label}`}
+          onClick={() => toggleSort(key)}
+        >
+          {label}
+        </button>
+      </th>
+    );
+  }
 
   function edit(employee) {
     setCreating(false);
@@ -804,8 +853,17 @@ function EmployeesPanel({ sections }) {
         <>
           <div className="data-table-wrap">
             <table className="data-table">
-              <thead><tr><th>Employee</th><th>Cadre</th><th>Department / section</th><th>Default</th><th>Status</th><th /></tr></thead>
-              <tbody>{employees.map((employee) => (
+              <thead>
+                <tr>
+                  {sortHeader('employee', 'Employee')}
+                  {sortHeader('cadre', 'Cadre')}
+                  {sortHeader('department', 'Department / section')}
+                  {sortHeader('default', 'Default')}
+                  {sortHeader('status', 'Status')}
+                  <th />
+                </tr>
+              </thead>
+              <tbody>{sortEmployees(employees).map((employee) => (
                 <tr key={employee.id}>
                   <td><strong>{employee.name}</strong><span>{employee.employee_code}</span></td>
                   <td>{employee.cadre}</td>
@@ -832,12 +890,19 @@ function EmployeesPanel({ sections }) {
 
 function UsersPanel({ sections }) {
   const [users, setUsers] = useState([]);
-  const [employees, setEmployees] = useState([]);
   const [employeeId, setEmployeeId] = useState('');
+  const [employeeQuery, setEmployeeQuery] = useState('');
+  const [employeeSuggestions, setEmployeeSuggestions] = useState([]);
+  const [searchingEmployees, setSearchingEmployees] = useState(false);
+  const [employeeSearchError, setEmployeeSearchError] = useState('');
   const [email, setEmail] = useState('');
   const [sectionIds, setSectionIds] = useState([]);
+  const [accountEmail, setAccountEmail] = useState('');
+  const [accountPassword, setAccountPassword] = useState('');
+  const [accountRole, setAccountRole] = useState('management');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [updatingUserId, setUpdatingUserId] = useState(null);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
 
@@ -845,12 +910,8 @@ function UsersPanel({ sections }) {
     setLoading(true);
     setError('');
     try {
-      const [userData, employeeData] = await Promise.all([
-        api('/api/admin/users'),
-        api('/api/admin/employees?limit=500'),
-      ]);
+      const userData = await api('/api/admin/users');
       setUsers(userData.users);
-      setEmployees(employeeData.employees);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -860,11 +921,53 @@ function UsersPanel({ sections }) {
 
   useEffect(() => { load(); }, []);
 
-  const eligibleEmployees = employees.filter((employee) =>
+  useEffect(() => {
+    const query = employeeQuery.trim();
+    setEmployeeSearchError('');
+    if (query.length < 4) {
+      setEmployeeSuggestions([]);
+      setSearchingEmployees(false);
+      return undefined;
+    }
+
+    let active = true;
+    setSearchingEmployees(true);
+    const timer = setTimeout(async () => {
+      try {
+        const params = new URLSearchParams({ q: query, limit: '20' });
+        const data = await api(`/api/admin/employees?${params.toString()}`);
+        if (active) setEmployeeSuggestions(data.employees);
+      } catch (requestError) {
+        if (active) setEmployeeSearchError(requestError.message);
+      } finally {
+        if (active) setSearchingEmployees(false);
+      }
+    }, 300);
+
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [employeeQuery]);
+
+  const eligibleEmployeeSuggestions = employeeSuggestions.filter((employee) =>
     employee.active && !users.some((user) =>
       user.active && user.employeeCode === employee.employee_code
     )
   );
+
+  function updateEmployeeQuery(event) {
+    setEmployeeQuery(event.target.value);
+    setEmployeeId('');
+    setEmployeeSuggestions([]);
+    setEmployeeSearchError('');
+  }
+
+  function selectEmployee(employee) {
+    setEmployeeId(String(employee.id));
+    setEmployeeQuery(`${employee.employee_code} · ${employee.name}`);
+    setEmployeeSuggestions([]);
+  }
 
   function toggleSection(id) {
     setSectionIds((current) => current.includes(String(id))
@@ -876,6 +979,11 @@ function UsersPanel({ sections }) {
     event.preventDefault();
     setError('');
     setNotice('');
+    if (!employeeId) {
+      setError('Select a matching employee from the suggestions.');
+      return;
+    }
+
     setSaving(true);
     try {
       await api('/api/admin/timekeepers', {
@@ -887,6 +995,8 @@ function UsersPanel({ sections }) {
         },
       });
       setEmployeeId('');
+      setEmployeeQuery('');
+      setEmployeeSuggestions([]);
       setEmail('');
       setSectionIds([]);
       setNotice('Timekeeper assigned. A temporary password was emailed and must be changed at first sign-in.');
@@ -895,6 +1005,50 @@ function UsersPanel({ sections }) {
       setError(requestError.message);
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function createAccount(event) {
+    event.preventDefault();
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      await api('/api/admin/users', {
+        method: 'POST',
+        body: {
+          email: accountEmail.trim(),
+          password: accountPassword,
+          role: accountRole,
+        },
+      });
+      setAccountEmail('');
+      setAccountPassword('');
+      setAccountRole('management');
+      setNotice(`${accountRole === 'admin' ? 'Admin' : 'Management'} user created.`);
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updatePrivilegedUser(user, patch) {
+    setError('');
+    setNotice('');
+    setUpdatingUserId(user.id);
+    try {
+      await api(`/api/admin/users/${user.id}`, {
+        method: 'PATCH',
+        body: patch,
+      });
+      setNotice(`${user.email} updated.`);
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setUpdatingUserId(null);
     }
   }
 
@@ -930,15 +1084,56 @@ function UsersPanel({ sections }) {
       </div>
       {error && <div className="form-error page-message" role="alert">{error}</div>}
       {notice && <div className="notice page-message" role="status">{notice}</div>}
+      <form className="form-card admin-form-grid" onSubmit={createAccount}>
+        <h3>Create admin or management user</h3>
+        <label className="field-label">User email
+          <input type="email" value={accountEmail} onChange={(event) => setAccountEmail(event.target.value)} required />
+        </label>
+        <label className="field-label">Temporary password
+          <input type="password" value={accountPassword} onChange={(event) => setAccountPassword(event.target.value)} required />
+        </label>
+        <label className="field-label">Role
+          <select value={accountRole} onChange={(event) => setAccountRole(event.target.value)}>
+            <option value="management">Management</option>
+            <option value="admin">Admin</option>
+          </select>
+        </label>
+        <button className="primary-button" type="submit" disabled={saving}>
+          {saving ? 'Creating…' : 'Create user'}
+        </button>
+      </form>
       <form className="form-card admin-form-grid" onSubmit={assign}>
         <h3>Assign a timekeeper</h3>
         <label className="field-label">Roster employee
-          <select value={employeeId} onChange={(event) => setEmployeeId(event.target.value)} required>
-            <option value="">Select active employee</option>
-            {eligibleEmployees.map((employee) => (
-              <option key={employee.id} value={employee.id}>{employee.employee_code} · {employee.name}</option>
-            ))}
-          </select>
+          <div className="employee-search">
+            <input
+              value={employeeQuery}
+              onChange={updateEmployeeQuery}
+              placeholder="Type employee code or name"
+              role="combobox"
+              aria-autocomplete="list"
+              aria-expanded={eligibleEmployeeSuggestions.length > 0}
+              aria-controls="employee-suggestions"
+              required
+            />
+            {searchingEmployees && <span className="employee-search-status">Searching…</span>}
+            {employeeSearchError && <span className="employee-search-error" role="alert">{employeeSearchError}</span>}
+            {eligibleEmployeeSuggestions.length > 0 && (
+              <div className="employee-suggestions" id="employee-suggestions" role="listbox">
+                {eligibleEmployeeSuggestions.map((employee) => (
+                  <button
+                    key={employee.id}
+                    type="button"
+                    role="option"
+                    aria-selected="false"
+                    onClick={() => selectEmployee(employee)}
+                  >
+                    {employee.employee_code} · {employee.name}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         </label>
         <label className="field-label">Account email
           <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
@@ -963,10 +1158,37 @@ function UsersPanel({ sections }) {
             <tbody>{users.map((user) => (
               <tr key={user.id}>
                 <td>{user.email}</td>
-                <td>{user.role}</td>
+                <td>
+                  {user.role === 'timekeeper' ? user.role : (
+                    <select
+                      aria-label={`Role for ${user.email}`}
+                      value={user.role}
+                      disabled={updatingUserId === user.id}
+                      onChange={(event) => updatePrivilegedUser(user, { role: event.target.value })}
+                    >
+                      <option value="management">Management</option>
+                      <option value="admin">Admin</option>
+                    </select>
+                  )}
+                </td>
                 <td>{user.employeeName ? `${user.employeeName} (${user.employeeCode})` : '—'}</td>
                 <td>{user.sections.map((section) => section.name).join(', ') || '—'}</td>
-                <td><span className={`state-pill ${user.active ? 'state-submitted' : 'state-pending'}`}>{user.active ? 'Active' : 'Inactive'}</span></td>
+                <td>
+                  {user.role === 'timekeeper' ? (
+                    <span className={`state-pill ${user.active ? 'state-submitted' : 'state-pending'}`}>{user.active ? 'Active' : 'Inactive'}</span>
+                  ) : (
+                    <label className="active-toggle">
+                      <input
+                        type="checkbox"
+                        aria-label={`Active for ${user.email}`}
+                        checked={user.active}
+                        disabled={updatingUserId === user.id}
+                        onChange={(event) => updatePrivilegedUser(user, { active: event.target.checked })}
+                      />
+                      {user.active ? 'Active' : 'Inactive'}
+                    </label>
+                  )}
+                </td>
                 <td className="row-actions">
                   <button className="table-action" type="button" onClick={() => resetPassword(user)}>Reset password</button>
                   {user.role === 'timekeeper' && user.active && (

@@ -22,11 +22,14 @@ services:
       dockerfile: server/Dockerfile
     environment:
       DATABASE_URL: postgres://attendance_app:${POSTGRES_APP_PASSWORD:-changeme}@postgres:5432/attendance
+      MIGRATION_DATABASE_URL: postgres://attendance_owner:${POSTGRES_OWNER_PASSWORD:-changeme}@postgres:5432/attendance
       SESSION_SECRET: ${SESSION_SECRET:-dev-session-secret-change-me}
-      SMTP_HOST: ${SMTP_HOST:-smtp.office365.com}
-      SMTP_FROM: ${SMTP_FROM:-devsingh@nmdc.co.in}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASS: ${SMTP_PASS:-}
+      SMTP_HOST: ${SMTP_HOST:?SMTP_HOST must be set in .env}
+      SMTP_PORT: ${SMTP_PORT:?SMTP_PORT must be set in .env}
+      SMTP_FROM: ${SMTP_FROM:?SMTP_FROM must be set in .env}
+      SMTP_USER: ${SMTP_USER:?SMTP_USER must be set in .env}
+      SMTP_PASS: ${SMTP_PASS:?SMTP_PASS must be set in .env}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       APP_TIMEZONE: ${APP_TIMEZONE:-Asia/Kolkata}
       PORT: 3000
       NODE_ENV: production

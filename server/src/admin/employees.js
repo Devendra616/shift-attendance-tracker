@@ -150,7 +150,7 @@ export async function listEmployees(db, filters = {}) {
      JOIN sections s ON s.id = e.section_id
      JOIN departments d ON d.id = s.department_id
      WHERE ${where.join(' AND ')}
-     ORDER BY e.employee_code
+     ORDER BY e.employee_code ASC
      LIMIT $${values.length - 1} OFFSET $${values.length}`,
     values
   );

@@ -12,4 +12,4 @@ COPY package.json ./
 COPY server ./server
 WORKDIR /app/server
 EXPOSE 3000
-CMD ["node", "src/server.js"]
+CMD ["sh", "-c", "if [ -z \"$MIGRATION_DATABASE_URL\" ]; then echo \"MIGRATION_DATABASE_URL is required\" >&2; exit 1; fi; DATABASE_URL=\"$MIGRATION_DATABASE_URL\" npm run migrate && exec node src/server.js"]
